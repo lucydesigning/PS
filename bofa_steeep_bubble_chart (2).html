@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BofA Retail Banking STEEEP+CC Bubble Chart</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f7f6f2; color: #28251d; margin: 0; padding: 1.5rem 2rem; }
+  h2 { font-size: 1.25rem; margin-bottom: 0.25rem; }
+  p.subtitle { font-size: 0.82rem; color: #7a7974; margin-bottom: 1rem; }
+  #legend { display:flex; flex-wrap:wrap; gap:8px 16px; margin-bottom:8px; font-size:11.5px; color:#7a7974; }
+  #size-legend { display:flex; align-items:center; gap:18px; margin-bottom:14px; font-size:11px; color:#7a7974; flex-wrap:wrap; }
+  #size-legend span.label { font-weight:600; font-size:11.5px; color:#28251d; }
+  .chart-wrap { position:relative; width:100%; height:660px; }
+</style>
+</head>
+<body>
+
+<h2>BofA Retail Banking: STEEEP+CC Trends by Certainty and Combined Relevance &amp; Impact</h2>
+<p class="subtitle">Bubble size = Strength (scored 1 to 5) &nbsp;|&nbsp; X = Relevance + Impact &nbsp;|&nbsp; Y = Certainty &nbsp;|&nbsp; Colour = STEEEP+CC category &nbsp;|&nbsp; Hover for details &nbsp;|&nbsp; 75 trends total. Low certainty with high combined score (bottom right) are axis candidates; high certainty with high combined score (top right) are drivers.</p>
+
+<div id="legend"></div>
+
+<div id="size-legend">
+  <span class="label">Bubble size = Strength (scored 1&ndash;5; this set spans 3&ndash;5):</span>
+  <span style="display:flex;align-items:center;gap:5px;"><svg width="17" height="17"><circle cx="8.5" cy="8.5" r="7" fill="rgba(120,120,120,0.4)" stroke="#888" stroke-width="1.2"/></svg> 3</span>
+  <span style="display:flex;align-items:center;gap:5px;"><svg width="21" height="21"><circle cx="10.5" cy="10.5" r="9" fill="rgba(120,120,120,0.4)" stroke="#888" stroke-width="1.2"/></svg> 4</span>
+  <span style="display:flex;align-items:center;gap:5px;"><svg width="25" height="25"><circle cx="12.5" cy="12.5" r="11" fill="rgba(120,120,120,0.4)" stroke="#888" stroke-width="1.2"/></svg> 5 (scale max)</span>
+</div>
+
+<div class="chart-wrap">
+  <canvas id="chart"></canvas>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const CAT_COLORS = {
+  'Technological':  { fill:'rgba(47,65,107,0.5)',   border:'#2F416B', label:'Technological: AI, Data & Digital Rails' },
+  'Societal':       { fill:'rgba(32,128,141,0.5)',  border:'#20808D', label:'Societal: Demographics, Lifestyles & Trust' },
+  'Political':      { fill:'rgba(139,90,107,0.5)',  border:'#8B5A6B', label:'Political: Policy, Regulation & Governance' },
+  'Ethical':        { fill:'rgba(75,172,198,0.5)',  border:'#4BACC6', label:'Ethical: Trust, Transparency & Fair Access' },
+  'Environmental':  { fill:'rgba(129,136,41,0.5)',  border:'#818829', label:'Environmental: Climate, Property & Resilience' },
+  'Economic':       { fill:'rgba(42,138,110,0.5)',  border:'#2A8A6E', label:'Economic: Markets, Deposits & Business Models' },
+  'Customer':       { fill:'rgba(180,100,50,0.5)',  border:'#8B4A1E', label:'Customer: Client Expectations & Behaviours' },
+  'Competition':    { fill:'rgba(122,86,158,0.5)',  border:'#7A569E', label:'Competition: Rivals, Platforms & Disintermediation' },
+};
+
+function sectionKey(s) {
+  if (!s) return 'Other';
+  if (s.startsWith('Technological')) return 'Technological';
+  if (s.startsWith('Societal'))      return 'Societal';
+  if (s.startsWith('Political'))     return 'Political';
+  if (s.startsWith('Ethical'))       return 'Ethical';
+  if (s.startsWith('Environmental')) return 'Environmental';
+  if (s.startsWith('Economic'))      return 'Economic';
+  if (s.startsWith('Customer'))      return 'Customer';
+  if (s.startsWith('Competition'))   return 'Competition';
+  return 'Other';
+}
+
+function strengthToRadius(s) {
+  // Strength scored 1-5; linear radius (r = 2s+1) so a mid-scale 3 reads as genuinely mid-sized.
+  // 1->3, 2->5, 3->7, 4->9, 5->11
+  return 2 * s + 1;
+}
+
+// [name, sectionKey, certainty, relevance, impact, combined (R+I), strength, pool]
+const raw = [
+  ["AI-Enabled Fraud and Deepfake Scams Surging","Technological",4,5,4,9,4,"Driver"],
+  ["Algorithmic Bias and Financial Exclusion Reshaping Fair-Access Expectations","Ethical",2,5,4,9,4,"Axis"],
+  ["Creator and Gig-Worker Financial Ecosystems Maturing","Economic",4,3,3,6,4,"Supporting"],
+  ["Community, Identity, and Influencer-Anchored Financial Engagement Reshaping Trust","Societal",3,4,3,7,4,"Supporting"],
+  ["Cyber-Threats Escalating into Security Arms Race","Technological",5,5,4,9,5,"Driver"],
+  ["Fee and Revenue Models Shifting Toward Subscription and Outcome-Based Pricing","Economic",4,3,3,6,4,"Supporting"],
+  ["Digital Identity and Portable KYC Becoming Foundational","Technological",4,4,4,8,4,"Supporting"],
+  ["Demand for Immediacy, Digital Fluency, and Always-On Access","Customer",4,5,3,8,4,"Supporting"],
+  ["Financial Inclusion Mandates and Access-First Policies Expanding","Political",3,4,3,7,4,"Supporting"],
+  ["Information Pollution and Misrepresentation Becoming a Core Public-Health-Like Issue","Societal",3,3,2,5,3,"Supporting"],
+  ["Open-Finance and Data-Portability Expanding Cross-Provider Orchestration","Competition",4,5,4,9,4,"Driver"],
+  ["Stablecoins and New Settlement Rails Reshaping Treasury Flows","Economic",3,4,4,8,5,"Supporting"],
+  ["Trust Reframed Around Transparency, Empathy, Responsible Tech, and Data Stewardship","Customer",5,4,3,7,5,"Supporting"],
+  ["Trust Balance Between Tech Platforms and Regulated Institutions Volatile (Uncertain Direction)","Competition",1,5,4,9,4,"Axis"],
+  ["Surveillance Capitalism and Behavioral Nudging Challenging Client Autonomy in Financial Services","Ethical",2,3,3,6,3,"Supporting"],
+  ["Ransomware and Cyberattack Threat Escalating Across Critical Sectors","Technological",5,4,4,8,5,"Driver"],
+  ["Algorithmic Bias Creating Equity and Liability Risks Across Sectors","Ethical",3,4,3,7,4,"Supporting"],
+  ["AI Agents Displacing Human-Facing Interfaces Across Services","Technological",3,4,4,8,4,"Supporting"],
+  ["AI Agents Threatening Bank-Customer Relationship Ownership","Competition",3,5,4,9,3,"Supporting"],
+  ["First-Party Data Monetisation Expanding Beyond Retail","Economic",4,3,3,6,4,"Supporting"],
+  ["Wealth Adviser Capacity Shrinking as Client Complexity and Volume Grow","Economic",4,2,2,4,5,"Supporting"],
+  ["Insurance Retreat Creating Geographic Mortgage Prisoner Pockets","Environmental",4,4,4,8,4,"Supporting"],
+  ["Cyber Breach Vectors Shifting From Human Trickery to System Exploitation","Technological",4,4,3,7,5,"Supporting"],
+  ["Enterprise AI Adoption Bifurcating Between Super-Users and Stalled Organisations","Technological",4,3,3,6,4,"Supporting"],
+  ["Private Credit Institutionalising as Mainstream Asset Class via Retail Vehicles","Economic",4,2,3,5,5,"Supporting"],
+  ["EU AI Act High-Risk Enforcement Triggering Compliance Wave and FS Market Consolidation","Political",5,2,2,4,4,"Supporting"],
+  ["EU Digital Identity Wallet Mandate Forcing Financial Services KYC Architecture Redesign","Political",5,2,2,4,4,"Supporting"],
+  ["Agentic AI Crossing Early-Majority Threshold in Financial Services Operations","Technological",4,4,4,8,5,"Driver"],
+  ["Gen Z Financial Nihilism Emerging as Structural Advisory and Product Design Challenge","Societal",4,3,3,6,4,"Supporting"],
+  ["Women Entering Wealth Management Pipeline Not Converting to Client-Facing Advisory Roles","Societal",5,1,2,3,4,"Monitor"],
+  ["Next-Generation Investors Forcing Structural Redesign of Wealth Advisory Models","Customer",5,2,2,4,4,"Supporting"],
+  ["Women's Wealth Surge Outpacing Financial Fluency and Advisory Industry Readiness","Societal",5,2,2,4,5,"Supporting"],
+  ["Gen Z AI Trust Diverging Sharply from Millennial Adoption Curve","Societal",3,3,2,5,4,"Supporting"],
+  ["Post-Quantum Cryptography Migration Becoming Mandatory Infrastructure Overhaul Across Regulated Sectors","Technological",4,4,3,7,3,"Supporting"],
+  ["Higher Education Revenue Model Collapsing Under Demographic Cliff and Credential Value Erosion","Economic",4,1,1,2,4,"Monitor"],
+  ["EU AI Transparency Code Setting Global Reference for AI-Generated Content Disclosure Obligations","Political",4,2,2,4,4,"Supporting"],
+  ["AI Trust Fragmenting Across Cohorts, Contexts, and Jurisdictions","Societal",3,3,3,6,4,"Supporting"],
+  ["US Regulators Deferring Agentic AI Governance Responsibility to Financial Institutions","Political",5,5,4,9,5,"Driver"],
+  ["NBFI Sector Growth Amplifying Systemic Risk Through Funding Interconnectedness With Banks","Economic",3,3,3,6,3,"Supporting"],
+  ["Institutional Trust Diverging by Income Class Across Developed Markets Creating Parallel Information Economies","Societal",4,3,3,6,5,"Supporting"],
+  ["EU AI Act Digital Omnibus Extending Annex III High-Risk Deadline to December 2027","Political",5,1,1,2,4,"Monitor"],
+  ["AI Harm Liability Doctrine Crystallising as the Governing Legal Architecture for Autonomous Systems","Ethical",2,3,3,6,3,"Supporting"],
+  ["Consumer Discretionary Spending Splitting Between Structural Financial Pressure and Selective Category Resilience","Economic",3,4,3,7,3,"Supporting"],
+  ["Gen Z Financial Anxiety Deepening as Cost Pressures Outpace Income Growth","Economic",3,4,3,7,4,"Supporting"],
+  ["Brand Loyalty Programs Restructuring From Transactional Points to First-Party Data and Identity-Based Retention as Paid Acquisition Costs Compound","Customer",3,3,2,5,3,"Supporting"],
+  ["Platformization of Advice via Super-Apps and Marketplaces","Competition",4,4,4,8,4,"Supporting"],
+  ["Climate Risk Permanently Repricing Property and Insurance Market Architecture","Environmental",5,4,4,8,5,"Driver"],
+  ["Generational Wealth Handover to 2035","Economic",5,4,4,8,5,"Driver"],
+  ["Persistent Inequality and Social Pressure on Wealth Systems","Economic",5,3,3,6,5,"Supporting"],
+  ["Reshoring, Supply-Chain Reconfiguration, and Resource Nationalism Repricing Regions and Sectors","Economic",4,3,3,6,5,"Supporting"],
+  ["Wealth and Tax Policy Pressures Rising (Direction Uncertain)","Political",1,3,3,6,4,"Supporting"],
+  ["Ageing Populations Reshaping Economic and Social Systems Across Developed Markets","Societal",5,3,3,6,5,"Supporting"],
+  ["Developed-Market Welfare State Fiscal Headroom Narrowing as Ageing, Debt, and Competing Spending Priorities Converge","Economic",4,3,3,6,4,"Supporting"],
+  ["Middle East Conflict Triggering Stagflationary Shock to 2026 Global Growth Baseline","Economic",4,3,4,7,5,"Supporting"],
+  ["Retirement Savings Confidence Eroding Across the US Workforce Despite Stable Macro Conditions","Economic",4,4,3,7,3,"Supporting"],
+  ["Student Debt Structurally Suppressing Employee Investment Participation and Career Mobility","Economic",4,4,3,7,4,"Supporting"],
+  ["Political Fragmentation vs Institutional Resilience Defining Macro Risk (Uncertain Outcome)","Political",2,3,3,6,4,"Supporting"],
+  ["Private Credit Evergreen Vehicles Crossing Into Mainstream Retail Savings Architecture","Economic",4,3,3,6,5,"Supporting"],
+  ["Mental-Health, Psychosocial Risk, and Financial-Stress Feedback Loop Deepening","Societal",4,3,2,5,4,"Supporting"],
+  ["Climate Transition and Adaptation Investment Scaling to Trillions","Environmental",5,3,3,6,5,"Supporting"],
+  ["Tokenization of Real-World Assets Moving from Pilots to Platforms","Technological",4,3,3,6,4,"Supporting"],
+  ["Industrial Policy Becoming Permanent Architecture of Developed-Market Capitalism","Political",4,2,2,4,4,"Supporting"],
+  ["Geopolitical Fragmentation Permanently Restructuring the Rules of the Global Economy","Political",4,2,3,5,5,"Supporting"],
+  ["AI Governance Regulation Hardening Across Jurisdictions as Adoption Outpaces Frameworks","Political",5,4,3,7,4,"Supporting"],
+  ["Technology and Data Sovereignty Fragmenting the Global Digital Architecture","Political",3,2,3,5,4,"Supporting"],
+  ["401k Regulatory Unlock Accelerating Private Credit Retail Distribution at Scale","Political",4,3,3,6,4,"Supporting"],
+  ["Retail Access to Private Markets Hitting First Structural Liquidity Limits","Economic",2,2,3,5,4,"Supporting"],
+  ["Household Fragmentation Reshaping Financial and Care Demand Patterns","Societal",4,3,2,5,4,"Supporting"],
+  ["Wealth Concentration Generating Structural Redistribution Pressure on Financial Systems","Economic",3,3,3,6,4,"Supporting"],
+  ["Geoeconomic Financial Fragmentation Imposing Structural Drag on Global Capital Markets and Payment Systems","Economic",4,2,3,5,4,"Supporting"],
+  ["Institutional Authority Eroding as Trust Fractures by Cohort, Class, and Platform","Societal",3,3,3,6,4,"Supporting"],
+  ["Culture-War Polarization, Trust, and Value Clashes Intensifying (Uncertain Outcomes)","Societal",1,2,2,4,3,"Monitor"],
+  ["ESG and Values Polarization Splitting Clients and Politics (Uncertain Trajectory)","Political",1,2,2,4,3,"Monitor"],
+  ["AI Capability Curve Structurally Displacing Knowledge Work at Scale","Technological",3,3,3,6,4,"Supporting"],
+  ["Fertility Decline Becoming Permanent Structural Feature of Developed-Market Demography","Societal",5,2,3,5,5,"Supporting"],
+];
+
+const cells = {};
+raw.forEach(([name, section, certainty, rel, imp, combined, strength, pool]) => {
+  const xCell = Math.min(10, Math.max(2, Math.round(combined)));
+  const yCell = Math.min(5, Math.max(1, Math.round(certainty)));
+  const key = `${xCell}_${yCell}`;
+  if (!cells[key]) cells[key] = [];
+  cells[key].push({ name, section, xCell, yCell, combined, certainty, rel, imp, strength, pool });
+});
+
+function cellPositions(count) {
+  if (count === 1) return [[0, 0]];
+  const cols = Math.ceil(Math.sqrt(count));
+  const rows = Math.ceil(count / cols);
+  const positions = [];
+  const step = 0.72 / Math.max(cols, rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (positions.length < count) {
+        positions.push([(c - (cols-1)/2) * step, (r - (rows-1)/2) * step]);
+      }
+    }
+  }
+  return positions;
+}
+
+const points = [];
+Object.values(cells).forEach(group => {
+  const offsets = cellPositions(group.length);
+  group.forEach((item, i) => {
+    const key = sectionKey(item.section);
+    points.push({
+      x: item.xCell + offsets[i][0],
+      y: item.yCell + offsets[i][1],
+      r: strengthToRadius(item.strength),
+      name: item.name,
+      section: item.section,
+      key,
+      combined: item.combined,
+      certainty: item.certainty,
+      rel: item.rel,
+      imp: item.imp,
+      strength: item.strength,
+      pool: item.pool,
+    });
+  });
+});
+
+const datasets = Object.entries(CAT_COLORS).map(([key, col]) => ({
+  label: col.label,
+  data: points.filter(p => p.key === key),
+  backgroundColor: col.fill,
+  borderColor: col.border,
+  borderWidth: 1.5,
+}));
+
+const ctx = document.getElementById('chart').getContext('2d');
+new Chart(ctx, {
+  type: 'bubble',
+  data: { datasets },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          label(ctx) {
+            const d = ctx.raw;
+            return [
+              d.name,
+              `Category: ${d.section}  |  Pool: ${d.pool}`,
+              `Certainty: ${d.certainty}  |  Relevance: ${d.rel}  |  Impact: ${d.imp}  |  Strength: ${d.strength}`,
+              `Combined (R+I): ${d.combined}  |  TR (S+R+I): ${d.strength + d.combined}`,
+            ];
+          }
+        },
+        backgroundColor: 'rgba(20,20,20,0.88)',
+        titleColor: '#fff',
+        bodyColor: '#ccc',
+        padding: 10,
+        cornerRadius: 6,
+        bodyFont: { size: 11.5 },
+      }
+    },
+    scales: {
+      x: {
+        min: 1.5, max: 10.5,
+        title: { display: true, text: 'Combined: Relevance + Impact (each scored 1 to 5)', color: '#888', font: { size: 12 } },
+        afterBuildTicks: axis => { axis.ticks = [2,3,4,5,6,7,8,9,10].map(value => ({ value })); },
+        ticks: { color: '#888', font: { size: 11 }, callback: v => v },
+        grid: { color: 'rgba(128,128,128,0.12)' },
+        border: { color: 'rgba(128,128,128,0.25)' }
+      },
+      y: {
+        min: 0.3, max: 5.7,
+        title: { display: true, text: 'Certainty Rating', color: '#888', font: { size: 12 } },
+        afterBuildTicks: axis => { axis.ticks = [1,2,3,4,5].map(value => ({ value })); },
+        ticks: { color: '#888', font: { size: 11 }, callback: v => v },
+        grid: { color: 'rgba(128,128,128,0.12)' },
+        border: { color: 'rgba(128,128,128,0.25)' }
+      }
+    }
+  }
+});
+
+const legendEl = document.getElementById('legend');
+Object.entries(CAT_COLORS).forEach(([key, v]) => {
+  legendEl.innerHTML += `<span style="display:flex;align-items:center;gap:5px;">
+    <span style="width:11px;height:11px;border-radius:50%;background:${v.fill};border:1.5px solid ${v.border};flex-shrink:0;display:inline-block;"></span>
+    ${v.label}
+  </span>`;
+});
+</script>
+</body>
+</html>
